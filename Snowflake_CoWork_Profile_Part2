@@ -1,0 +1,74 @@
+-- =========================================================
+-- CoWork Profiles demo: Sales and Finance
+-- Run as: GENAI_ROLE
+-- =========================================================
+USE ROLE GENAI_ROLE;
+
+-- 1. Schema that holds the profiles
+CREATE SCHEMA IF NOT EXISTS PH_DB.PROFILES
+  COMMENT = 'CoWork profiles demo: Sales and Finance profiles';
+
+-- 2. Sales profile: routes to 1 agent
+CREATE OR REPLACE AGENT PH_DB.PROFILES.SALES_PROFILE
+  COMMENT = 'CoWork profile for TravelBug sales reps. Routes to the Sales Rep agent.'
+  PROFILE = '{"display_name": "Sales"}'
+  FROM SPECIFICATION $$
+models:
+  orchestration: auto
+instructions:
+  response: |
+    You serve TravelBug sales reps. Answer in sales terms: bookings, top sellers, customers, demand.
+  orchestration: |
+    Route every data question to the Sales Rep agent.
+    "How are we doing" means booking volume and top-selling activities.
+    If asked about revenue, payments or refunds, say that is covered by the Finance profile.
+tools:
+  - tool_spec: { type: agent_router, name: agent_router }
+  - tool_spec: { type: code_execution, name: code_execution }
+tool_resources:
+  code_execution: {}
+  agent_router:
+    subagents:
+      - name: PH_DB.DEMO_AGENTS.SALES_REP_AGENT
+        display_name: Sales Rep Agent
+        description: Bookings volume, booking status (Confirmed, Canceled, Pending), best-selling activities, locations, customers and reviews.
+        source: { type: DATA_AGENT, fqn: PH_DB.DEMO_AGENTS.SALES_REP_AGENT, sample_questions: [] }
+$$;
+
+-- 3. Finance profile: routes between 2 agents
+CREATE OR REPLACE AGENT PH_DB.PROFILES.FINANCE_PROFILE
+  COMMENT = 'CoWork profile for the TravelBug finance team. Routes between the Finance Revenue and Finance Payments agents.'
+  PROFILE = '{"display_name": "Finance"}'
+  FROM SPECIFICATION $$
+models:
+  orchestration: auto
+instructions:
+  response: |
+    You serve the TravelBug finance team. Round money to 2 decimals and use finance terms.
+  orchestration: |
+    Revenue, average booking value and pricing questions go to the Finance Revenue agent.
+    Payment status, collections, pending amounts and refunds go to the Finance Payments agent.
+    "How are we doing" means total revenue plus collection rate: ask both agents and combine the answers.
+tools:
+  - tool_spec: { type: agent_router, name: agent_router }
+  - tool_spec: { type: code_execution, name: code_execution }
+tool_resources:
+  code_execution: {}
+  agent_router:
+    subagents:
+      - name: PH_DB.DEMO_AGENTS.FINANCE_REVENUE_AGENT
+        display_name: Finance Revenue Agent
+        description: Total revenue, revenue by activity, location or period, average booking value and activity pricing.
+        source: { type: DATA_AGENT, fqn: PH_DB.DEMO_AGENTS.FINANCE_REVENUE_AGENT, sample_questions: [] }
+      - name: PH_DB.DEMO_AGENTS.FINANCE_PAYMENTS_AGENT
+        display_name: Finance Payments Agent
+        description: Payment status (Paid, Pending, Refunded), collection rate, outstanding balances and refunds by activity.
+        source: { type: DATA_AGENT, fqn: PH_DB.DEMO_AGENTS.FINANCE_PAYMENTS_AGENT, sample_questions: [] }
+$$;
+
+-- 4. Attach both profiles to CoWork so users can pick them
+ALTER SNOWFLAKE INTELLIGENCE SNOWFLAKE_INTELLIGENCE_OBJECT_DEFAULT ADD AGENT PH_DB.PROFILES.SALES_PROFILE;
+ALTER SNOWFLAKE INTELLIGENCE SNOWFLAKE_INTELLIGENCE_OBJECT_DEFAULT ADD AGENT PH_DB.PROFILES.FINANCE_PROFILE;
+
+-- 5. Verify
+SHOW AGENTS IN SNOWFLAKE INTELLIGENCE SNOWFLAKE_INTELLIGENCE_OBJECT_DEFAULT;
